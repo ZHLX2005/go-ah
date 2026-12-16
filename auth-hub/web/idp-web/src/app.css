@@ -467,6 +467,81 @@ code,
   color: var(--c-text-3);
   text-align: center;
 }
+
+/* ── 登录页：左侧 Rive 角色动效 ─────────────────────────────────────────
+ *
+ * 素材 public/rive/login-characters.riv 的 artboard 是 1208x868，本身是一整屏
+ * 参考实现（左边四个角色 + 右边一张样式卡片）。这里只要角色，不要那张卡片，
+ * 所以把画布整块放大后放进一个固定窗口里裁掉右半边：
+ *
+ *   画板坐标里要露出的区域 = x 40..640、y 220..700（600x480）
+ *   .auth-hero__stage  宽 = 1208/600 = 201.3333%，高 = 868/480 = 180.8333%
+ *   left = -40/600 = -6.6667%，top = -220/480 = -45.8333%
+ *
+ * 这样 stage 的宽高比仍是 1208:868，Rive 的 fit=contain 正好铺满、不留黑边；
+ * 窗口（.auth-hero__frame）的 5:4 比例只是裁切框。改裁切范围时这三个数要一起改，
+ * 且必须保持 stage 的宽高比等于画板比例，否则角色会被拉伸。
+ *
+ * 底色写成画板自己的 #E6E3E9：海报与画布的边缘、以及海报还没换成画布的那一帧
+ * 都不会露白。 */
+.auth-shell--login {
+  padding: 40px 24px;
+}
+.auth-split {
+  width: 100%;
+  max-width: 960px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 420px;
+  align-items: center;
+  gap: 56px;
+}
+.auth-hero {
+  min-width: 0;
+}
+.auth-hero__frame {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: 5 / 4;
+  border-radius: var(--radius-lg);
+  background: #e6e3e9;
+}
+/* 海报（静态帧，38KB）先出，runtime 就绪后画布淡入盖上去。
+   prefers-reduced-motion 时只有这一张。 */
+.auth-hero__poster {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.auth-hero__stage {
+  position: absolute;
+  width: 201.3333%;
+  height: 180.8333%;
+  left: -6.6667%;
+  top: -45.8333%;
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+.auth-hero__stage--ready {
+  opacity: 1;
+}
+.auth-hero__canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.auth-hero__caption {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--c-text-3);
+  text-align: center;
+}
+@media (prefers-reduced-motion: reduce) {
+  .auth-hero__stage {
+    transition: none;
+  }
+}
 .auth-divider {
   height: 1px;
   background: var(--c-border);
@@ -739,4 +814,17 @@ code,
   .form-grid { grid-template-columns: minmax(0, 1fr); }
   .kv { grid-template-columns: minmax(0, 1fr); }
   .kv__k { border-bottom: none; }
+
+  /* 登录页：窄屏下角色改到表单上方，横向不再分栏。
+     缩到 300px 宽是为了让表单仍在首屏内 —— 动效是入口不是主角。 */
+  .auth-split {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: 28px;
+    max-width: 420px;
+  }
+  .auth-hero {
+    width: 100%;
+    max-width: 300px;
+  }
 }

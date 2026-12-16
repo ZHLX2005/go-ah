@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { authApi, ApiFailure } from '@/api'
 import { Alert, Button, Field, Input, Logo } from '@/ui'
+import RiveLoginHero from '@/ui/RiveLoginHero'
 import QrPanel from '@/pages/QrPanel'
 
 /**
@@ -32,6 +33,9 @@ export default function LoginPage() {
   const [mode, setMode] = useState<Mode>('password')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  // 只给左侧角色动效用的聚焦状态。它与校验无关，纯装饰，
+  // 所以单独放而不是塞进 busy/err 那组业务状态里。
+  const [focus, setFocus] = useState<'email' | 'password' | null>(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -66,92 +70,115 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="auth-shell">
-      <div className="auth-card">
-        <div className="row" style={{ gap: 12 }}>
-          <Logo size={44} className="auth-mark" />
-          <div>
-            <div style={{ fontWeight: 600, letterSpacing: 0.5 }}>统一登录平台</div>
-            <div className="dim" style={{ fontSize: 12 }}>
-              Identity Provider · OIDC PKCE
+    <div className="auth-shell auth-shell--login">
+      <div className="auth-split">
+        {/* 左侧 Rive 角色动效。纯装饰：不遮挡表单、不拦截键盘焦点，
+            读屏与 prefers-reduced-motion 下退化为一张静态海报。 */}
+        <RiveLoginHero
+          mood={{
+            emailFocused: focus === 'email',
+            passwordFocused: focus === 'password',
+            emailFilled: username.trim() !== '',
+            passwordFilled: password !== '',
+          }}
+        />
+
+        <div className="auth-card">
+          <div className="row" style={{ gap: 12 }}>
+            <Logo size={44} className="auth-mark" />
+            <div>
+              <div style={{ fontWeight: 600, letterSpacing: 0.5 }}>统一登录平台</div>
+              <div className="dim" style={{ fontSize: 12 }}>
+                Identity Provider · OIDC PKCE
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="auth-divider" />
+          <div className="auth-divider" />
 
-        <div className="auth-tabs">
-          <button
-            type="button"
-            className={'auth-tab' + (mode === 'password' ? ' auth-tab--on' : '')}
-            onClick={() => setMode('password')}
-          >
-            账号密码
-          </button>
-          <button
-            type="button"
-            className={'auth-tab' + (mode === 'qr' ? ' auth-tab--on' : '')}
-            onClick={() => setMode('qr')}
-          >
-            手机扫码
-          </button>
-        </div>
+          <div className="auth-tabs">
+            <button
+              type="button"
+              className={'auth-tab' + (mode === 'password' ? ' auth-tab--on' : '')}
+              onClick={() => {
+                setFocus(null)
+                setMode('password')
+              }}
+            >
+              账号密码
+            </button>
+            <button
+              type="button"
+              className={'auth-tab' + (mode === 'qr' ? ' auth-tab--on' : '')}
+              onClick={() => {
+                setFocus(null)
+                setMode('qr')
+              }}
+            >
+              手机扫码
+            </button>
+          </div>
 
-        <div className="auth-divider" />
+          <div className="auth-divider" />
 
-        {mode === 'qr' ? (
-          <QrPanel onClaimed={onQrClaimed} />
-        ) : (
-          <form onSubmit={onSubmit} className="stack" style={{ gap: 14 }}>
-            <Field label="账号或邮箱">
-              <Input
-                size="lg"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="账号或邮箱"
-                autoComplete="username"
-                autoFocus
-              />
-            </Field>
+          {mode === 'qr' ? (
+            <QrPanel onClaimed={onQrClaimed} />
+          ) : (
+            <form onSubmit={onSubmit} className="stack" style={{ gap: 14 }}>
+              <Field label="账号或邮箱">
+                <Input
+                  size="lg"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  onFocus={() => setFocus('email')}
+                  onBlur={() => setFocus(null)}
+                  placeholder="账号或邮箱"
+                  autoComplete="username"
+                  autoFocus
+                />
+              </Field>
 
-            <Field label="密码">
-              <Input
-                size="lg"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="请输入密码"
-                autoComplete="current-password"
-              />
-            </Field>
+              <Field label="密码">
+                <Input
+                  size="lg"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  onFocus={() => setFocus('password')}
+                  onBlur={() => setFocus(null)}
+                  placeholder="请输入密码"
+                  autoComplete="current-password"
+                />
+              </Field>
 
-            {err !== '' && <Alert kind="error">{err}</Alert>}
+              {err !== '' && <Alert kind="error">{err}</Alert>}
 
-            <Button variant="primary" size="lg" block type="submit" disabled={busy}>
-              {busy ? '登录中…' : '登 录'}
-            </Button>
-          </form>
-        )}
+              <Button variant="primary" size="lg" block type="submit" disabled={busy}>
+                {busy ? '登录中…' : '登 录'}
+              </Button>
+            </form>
+          )}
 
         {/* 这里曾经有一个「一键填充 test / test123456」的按钮。
-            它在演示环境里很省事，但只要有一次带真实口令的部署被构建，
-            口令就作为字面量进了公开可下载的 JS 产物（以及浏览器缓存、
-            CDN 日志）。管理员的取值本来就由 IDP_ADMIN_* 配置决定，
-            前端无从得知也不该知道，所以整块删掉而不是改成读环境变量。
-            —— 加扫码 Tab 时不要把它当"旧代码"顺手恢复回来。 */}
+              它在演示环境里很省事，但只要有一次带真实口令的部署被构建，
+              口令就作为字面量进了公开可下载的 JS 产物（以及浏览器缓存、
+              CDN 日志）。管理员的取值本来就由 IDP_ADMIN_* 配置决定，
+              前端无从得知也不该知道，所以整块删掉而不是改成读环境变量。
+              —— 加扫码 Tab 时不要把它当"旧代码"顺手恢复回来。 */}
 
         <div className="auth-divider" />
 
-        {/* 带上 return_to：注册成功后要接着走同一条授权流程 */}
-        <p className="dim" style={{ fontSize: 12, textAlign: 'center', margin: 0 }}>
-          没有账号？{' '}
-          <Link
-            to={`/register?return_to=${encodeURIComponent(returnTo)}`}
-            style={{ color: 'inherit', textDecoration: 'underline' }}
-          >
-            用邀请码注册
-          </Link>
-        </p>
+          {/* 带上 return_to：注册成功后要接着走同一条授权流程 */}
+          <p className="dim" style={{ fontSize: 12, textAlign: 'center', margin: 0 }}>
+            没有账号？{' '}
+            <Link
+              to={`/register?return_to=${encodeURIComponent(returnTo)}`}
+              style={{ color: 'inherit', textDecoration: 'underline' }}
+            >
+              用邀请码注册
+            </Link>
+          </p>
+        </div>
       </div>
 
       <p className="auth-foot">登录成功后将继续完成 OIDC 授权流程</p>
