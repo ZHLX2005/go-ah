@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Event as RiveEvent } from '@rive-app/canvas'
 import {
   Alignment,
   Fit,
@@ -14,10 +15,22 @@ import {
 // 不需要把一个 2.4MB 的二进制再往仓库里存一份。
 import riveWasmUrl from '@rive-app/canvas/rive.wasm?url'
 import type { HeroMood } from './RiveLoginHero'
+import { heroDiag, heroDiagErrorText } from './authHeroDiag'
 
 /**
  * Rive 画布本体。只有 RiveLoginHero 判定"可以播放动效"（不是
  * prefers-reduced-motion，且浏览器已经空闲）之后，这个模块才会被下载。
+ *
+ * 失败语义（对应「部分用户只见静态图」的排查）：
+ *
+ * - wasm/.riv 加载失败统一走 onLoadError。此前它只把画布摘掉、不留任何
+ *   输出、也不重试 —— 用户端一次瞬时网络抖动或发版窗口期的 404，
+ *   就永远停在静态海报。现在：失败 → console 诊断 + 1.8s 后**自动重试一次**
+ *   （remount StageCore，重新 fetch .riv；wasm 若也未就绪会被 RuntimeLoader
+ *   一并重新拉取）→ 仍失败才最终退化为静态海报，并留下包含常见原因的诊断行。
+ * - 具体失败环节（HTTP 状态码 / 异常文本）由 onLoadError 的 event.data 携带
+ *   （runtime 的 loadRiveFile 会抛 "Failed to fetch the Rive file: HTTP 404"
+ *   这类可读信息），原样进诊断行，用户 console 截图即可定位。
  *
  * 裁切：素材 public/rive/login-characters.riv 的 artboard 是 1208x868，本身是一整屏
  * 参考实现（左边四个角色 + 右边一张样式卡片）。这里只要角色，所以把整块画布
@@ -34,6 +47,9 @@ RuntimeLoader.setWasmFallbackUrl(null)
 const RIV_SRC = '/rive/login-characters.riv'
 const ARTBOARD = 'LoginCharacters'
 const STATE_MACHINE = 'Login State Machine'
+
+/** 第一次失败到自动重试之间的间隔：给瞬时断网/发版窗口留一点恢复时间。 */
+const RETRY_DELAY_MS = 1800
 
 /**
  * Rive 运行时会在 `<canvas>` 子树里注入一个**隐形的 `<input type="text">`**
@@ -58,12 +74,64 @@ function stripRuntimeInputs(root: Element) {
 }
 
 export default function RiveLoginStage({ mood }: { mood: HeroMood }) {
+  /** 0 = 首次加载；1 = 重试。remount StageCore 让 useRive 全新起一次。 */
+  const [attempt, setAttempt] = useState(0)
+  const [gaveUp, setGaveUp] = useState(false)
+  const retryTimer = useRef<number | null>(null)
+
+  // 登录页路由切换时组件卸载，不能把 pending 的重试定时器留成"复活"调用。
+  useEffect(() => {
+    return () => {
+      if (retryTimer.current != null) window.clearTimeout(retryTimer.current)
+    }
+  }, [])
+
+  const onFatal = useCallback(
+    (detail: string) => {
+      // StrictMode 下 React 会双挂载一帧，同一轮可能收到两个错误事件；
+      // 已排程重试或已放弃时直接忽略，防止重试风暴。
+      if (retryTimer.current != null || gaveUp) return
+      if (attempt === 0) {
+        heroDiag(
+          'warn',
+          `动效加载失败（${detail}），${(RETRY_DELAY_MS / 1000).toFixed(1)}s 后自动重试一次`,
+        )
+        retryTimer.current = window.setTimeout(() => {
+          retryTimer.current = null
+          setAttempt(1)
+        }, RETRY_DELAY_MS)
+      } else {
+        heroDiag(
+          'error',
+          `动效重试后仍加载失败（${detail}），已退化为静态海报。` +
+            '常见原因：网络断开、发版窗口期旧资源 404、浏览器不支持 WebAssembly；刷新页面可再试。',
+        )
+        setGaveUp(true)
+      }
+    },
+    [attempt, gaveUp],
+  )
+
+  if (gaveUp) return null
+  return <StageCore key={attempt} mood={mood} onFatal={onFatal} />
+}
+
+/**
+ * 真正持有 useRive 的那层。key 换人（重试）时整个重建，
+ * Rive 实例、视图模型绑定随之重来。
+ */
+function StageCore({
+  mood,
+  onFatal,
+}: {
+  mood: HeroMood
+  onFatal: (detail: string) => void
+}) {
   const [ready, setReady] = useState(false)
-  const [failed, setFailed] = useState(false)
   const inputObserver = useRef<MutationObserver | null>(null)
 
   // 用 ref 回调而不是 useEffect：节点挂上就观察、卸下（含退回海报时整块被移除）
-  // 就断开，生命周期与 DOM 本身一致，不需要额外依赖数组去追 failed / ready。
+  // 就断开，生命周期与 DOM 本身一致，不需要额外依赖数组去追 ready。
   const attachStage = useCallback((node: HTMLDivElement | null) => {
     inputObserver.current?.disconnect()
     inputObserver.current = null
@@ -91,7 +159,7 @@ export default function RiveLoginStage({ mood }: { mood: HeroMood }) {
     // 画布宽高比 == 画板宽高比（见 app.css），contain 正好铺满、不留边。
     layout: new Layout({ fit: Fit.Contain, alignment: Alignment.Center }),
     onLoad: () => setReady(true),
-    onLoadError: () => setFailed(true),
+    onLoadError: (e: RiveEvent) => onFatal(loadErrorDetail(e)),
   })
 
   // 视图模型实例必须**显式绑定**：这个 .riv 的状态机没有在文件里绑定默认实例，
@@ -124,11 +192,21 @@ export default function RiveLoginStage({ mood }: { mood: HeroMood }) {
     password.setValue(passwordValue)
   }, [viewModelInstance, mood.emailFocused, mood.passwordFocused, emailValue, passwordValue])
 
-  if (failed) return null
-
   return (
     <div ref={attachStage} className={'auth-hero__stage' + (ready ? ' auth-hero__stage--ready' : '')}>
       <RiveComponent className="auth-hero__canvas" />
     </div>
   )
+}
+
+/**
+ * 把 runtime 的 LoadError 事件压成一行诊断文本。事件 data 通常是
+ * runtime 抛出的可读信息（含 HTTP 状态码或异常消息），
+ * 兜底保证空值也能给出"未知错误"。
+ */
+function loadErrorDetail(e: RiveEvent): string {
+  const data = (e as { data?: unknown }).data
+  if (typeof data === 'string' && data !== '') return data
+  const errText = heroDiagErrorText(data)
+  return errText === 'undefined' || errText === 'null' ? '未知错误' : errText
 }

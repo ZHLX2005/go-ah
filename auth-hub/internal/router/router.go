@@ -218,6 +218,10 @@ func registerWeb(ctx context.Context, s *ghttp.Server, distDir string) {
 	}
 
 	s.SetServerRoot(distDir)
+	// 与 nginx 部署路对齐的静态资源响应头与 MIME（.wasm 的 Content-Type
+	// 与缓存规则，见 static_headers.go 顶部的对照说明）。
+	ensureStaticMime()
+	bindStaticHeaders(s)
 	// 未命中的路径：API/OIDC 前缀保持 404（否则前端会把 404 页当成路由命中），
 	// 其余交给前端路由（/login、/consent 等由 React Router 处理）。
 	s.BindStatusHandler(http.StatusNotFound, func(r *ghttp.Request) {
