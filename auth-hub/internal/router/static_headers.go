@@ -42,10 +42,10 @@ func bindStaticHeaders(s *ghttp.Server) {
 //
 //   - /assets/*      构建产物带内容 hash → 一年 + immutable
 //   - /rive/*        固定文件名、不带 hash（.riv 与海报 png）→ no-cache，
-//                    保证换素材后用户端不会继续放旧动画/旧海报
+//     保证换素材后用户端不会继续放旧动画/旧海报
 //   - 其余非 API 路径  最终都是 index.html 或 SPA 路由 → no-cache，
-//                    否则发版后用户手里是旧 index.html，引用的旧 hash chunk
-//                    已被清理，动态 import 直接 404（登录页白屏的一类根因）
+//     否则发版后用户手里是旧 index.html，引用的旧 hash chunk
+//     已被清理，动态 import 直接 404（登录页白屏的一类根因）
 //   - API/OIDC/健康检查路径一律不碰：响应头属于各控制器与协议的领地
 //
 // 只处理 GET/HEAD；写响应头的动作对静态文件服务（http.ServeContent）安全，
